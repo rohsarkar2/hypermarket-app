@@ -17,7 +17,7 @@ import NewArrivals from "../components/NewArrivals";
 import TopSold from "../components/TopSold";
 import Testimonials from "../components/Testimonials";
 import PromoCards from "../components/PromoCards";
-import WebPrivyLoginButton from "../components/WebPrivyLoginButton";
+import PrivyLoginButton from "../components/PrivyLoginButton";
 
 type HomeScreenNavigationProp = CompositeNavigationProp<
   DrawerNavigationProp<DrawerParamList, "Home">,
@@ -131,15 +131,8 @@ const HomeScreen: React.FC<Props> = ({ navigation }) => {
           showsVerticalScrollIndicator={false}
         >
           <View style={styles.testSection}>
-            {/* Web-based Privy Authentication - No util.promisify issues */}
-            <WebPrivyLoginButton
-              onLoginSuccess={(user: any) => {
-                console.log("Privy login success:", user);
-              }}
-              onLoginError={(error: any) => {
-                console.error("Privy login error:", error);
-              }}
-            />
+            {/* Official Privy Authentication */}
+            <PrivyLoginButton />
           </View>
           <HeroSection products={newArrivals} />
           <ExploreCategories onCategoryPress={handleCategoryPress} />

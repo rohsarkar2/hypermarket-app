@@ -52,11 +52,17 @@
     "web": {
       "favicon": "./assets/favicon.png"
     },
-    "plugins": ["expo-apple-authentication", "expo-dev-client"],
+    "plugins": [
+      "expo-apple-authentication",
+      "expo-dev-client",
+      "expo-secure-store",
+      "expo-web-browser"
+    ],
     "extra": {
       "eas": {
-        "projectId": "your-project-id-here"
+        "projectId": "e292f182-8a05-4ab3-8421-7925428fca81"
       }
-    }
+    },
+    "owner": "rohan_sarkar"
   }
 }

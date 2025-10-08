@@ -1,220 +1,264 @@
 import React, { useState } from "react";
 import {
-  TouchableOpacity,
+  View,
   Text,
+  TextInput,
+  TouchableOpacity,
   StyleSheet,
   Alert,
-  ActivityIndicator,
 } from "react-native";
-import { usePrivy, useLoginWithSiws } from "@privy-io/expo";
-import { Buffer } from "buffer";
+import { usePrivy, useLoginWithEmail } from "@privy-io/expo";
+import Icon from "react-native-vector-icons/MaterialIcons";
 import Colors from "../configs/Colors";
 
-interface PrivyLoginButtonProps {
-  onLoginSuccess?: (user: any, mwaResult?: any) => void;
-  onLoginError?: (error: any) => void;
-}
+export const PrivyLoginButton: React.FC = () => {
+  const { isReady, user, logout } = usePrivy();
+  const { sendCode, loginWithCode } = useLoginWithEmail();
 
-// Check if we're running in Expo Go (where MWA won't work)
-const isMWAAvailable = () => {
-  // Check if we're running in Expo Go environment
-  // In Expo Go, Constants.executionEnvironment is 'storeClient'
-  // In development builds, it's 'standalone' or undefined
-  try {
-    const Constants = require("expo-constants");
-    const isExpoGo = Constants.executionEnvironment === "storeClient";
-    return !isExpoGo;
-  } catch (error) {
-    // If expo-constants is not available, assume we can try MWA
-    return true;
-  }
-};
-
-const PrivyLoginButton: React.FC<PrivyLoginButtonProps> = ({
-  onLoginSuccess,
-  onLoginError,
-}) => {
+  const [email, setEmail] = useState("");
+  const [code, setCode] = useState("");
+  const [codeSent, setCodeSent] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
-  const { user, logout } = usePrivy();
-  const { generateMessage, login } = useLoginWithSiws();
-  const isLoggedIn = !!user;
 
-  const handleLogin = async () => {
-    if (isLoggedIn) {
-      handleLogout();
+  const handleSendCode = async () => {
+    if (!email) {
+      Alert.alert("Error", "Please enter your email address");
       return;
     }
 
     setIsLoading(true);
-
     try {
-      if (isMWAAvailable()) {
-        // Use MWA + Privy integration when available (development build)
-        await handleMWAPrivyLogin();
-      } else {
-        // Fallback for Expo Go or when MWA is not available
-        Alert.alert(
-          "MWA Not Available",
-          "Mobile Wallet Adapter is not available in Expo Go. Please use a development build for full functionality.",
-          [{ text: "OK" }]
-        );
-      }
-    } catch (error: any) {
-      console.error("Login error:", error);
-      onLoginError?.(error);
-
-      let errorMessage = "Login failed. Please try again.";
-      if (error?.message?.includes("User rejected")) {
-        errorMessage = "Login cancelled by user.";
-      } else if (error?.message?.includes("No wallet found")) {
-        errorMessage =
-          "No Solana wallet found. Please install a compatible wallet app.";
-      }
-
-      Alert.alert("Login Failed", errorMessage);
+      await sendCode({ email });
+      setCodeSent(true);
+      Alert.alert("Success", "Check your email for the verification code!");
+    } catch (error) {
+      Alert.alert("Login Error", "Failed to send verification code");
+      console.error("Privy send code error:", error);
     } finally {
       setIsLoading(false);
     }
   };
 
-  const handleMWAPrivyLogin = async () => {
-    // Dynamic import to avoid loading MWA in Expo Go
-    const { transact } = await import(
-      "@solana-mobile/mobile-wallet-adapter-protocol-web3js"
-    );
+  const handleLoginWithCode = async () => {
+    if (!code) {
+      Alert.alert("Error", "Please enter the verification code");
+      return;
+    }
 
-    const result = await transact(async (wallet: any) => {
-      // 1. Create a MWA session
-      const authorizationResult = await wallet.authorize({
-        chain: "mainnet-beta",
-        identity: {
-          name: "Sendit Markets",
-          uri: "https://senditmarkets.com",
-          icon: "https://senditmarkets.com/icon.png",
-        },
-      });
+    setIsLoading(true);
+    try {
+      await loginWithCode({ code, email });
+      Alert.alert("Success", "Successfully logged in!");
+      // Reset form
+      setEmail("");
+      setCode("");
+      setCodeSent(false);
+    } catch (error) {
+      Alert.alert("Login Error", "Invalid verification code");
+      console.error("Privy login error:", error);
+    } finally {
+      setIsLoading(false);
+    }
+  };
 
-      const desiredAccount = authorizationResult.accounts[0];
-      console.log("MWA Authorization successful:", desiredAccount.address);
-
-      // 2. Generate a Privy SIWS message for the wallet address
-      const siwsMessage = await generateMessage({
-        wallet: { address: desiredAccount.address },
-        from: {
-          domain: "senditmarkets.com",
-          uri: "https://senditmarkets.com",
-        },
-      });
-
-      console.log("SIWS Message generated:", siwsMessage.message);
-
-      // 3. Convert the SIWS message to Uint8Array for signing
-      const encodedSiwsMessage = new TextEncoder().encode(siwsMessage.message);
-
-      // 4. Request user to sign the SIWS message with their wallet
-      const [signatureBytes] = await wallet.signMessages({
-        addresses: [desiredAccount.address],
-        payloads: [encodedSiwsMessage],
-      });
-
-      const signatureBase64 = Buffer.from(signatureBytes).toString("base64");
-
-      // 5. Authenticate with Privy using the signed message
-      const user = await login({
-        signature: signatureBase64,
-        message: siwsMessage.message,
-      });
-
-      console.log("Privy login successful:", user.id);
-      return { mwaResult: authorizationResult, user };
-    });
-
-    // Success!
-    const connectedAddress = result.mwaResult.accounts[0].address;
-    Alert.alert(
-      "Login Successful!",
-      `Connected to wallet: ${connectedAddress.slice(
-        0,
-        8
-      )}...${connectedAddress.slice(-8)}\nPrivy User ID: ${result.user.id}`,
-      [{ text: "OK" }]
-    );
-
-    onLoginSuccess?.(result.user, result.mwaResult);
+  const resetForm = () => {
+    setEmail("");
+    setCode("");
+    setCodeSent(false);
   };
 
   const handleLogout = async () => {
     try {
       await logout();
-      Alert.alert("Success", "Logged out successfully!");
     } catch (error) {
-      console.error("Logout error:", error);
-      Alert.alert("Error", "Failed to logout");
+      Alert.alert("Logout Error", "Failed to logout");
+      console.error("Privy logout error:", error);
     }
   };
 
+  if (!isReady) {
+    return (
+      <View style={styles.loadingContainer}>
+        <Text style={styles.loadingText}>Loading Privy...</Text>
+      </View>
+    );
+  }
+
+  if (!user) {
+    return (
+      <View style={styles.loginForm}>
+        <Text style={styles.loginTitle}>Sign In with Privy</Text>
+
+        <TextInput
+          style={styles.textInput}
+          value={email}
+          onChangeText={setEmail}
+          placeholder="Enter your email"
+          placeholderTextColor={Colors.placeholderTextColor}
+          keyboardType="email-address"
+          autoCapitalize="none"
+          editable={!codeSent}
+        />
+
+        {codeSent && (
+          <TextInput
+            style={styles.textInput}
+            value={code}
+            onChangeText={setCode}
+            placeholder="Enter verification code"
+            placeholderTextColor={Colors.placeholderTextColor}
+            keyboardType="number-pad"
+          />
+        )}
+
+        <View style={styles.buttonContainer}>
+          {!codeSent ? (
+            <TouchableOpacity
+              style={[styles.loginButton, isLoading && styles.disabledButton]}
+              onPress={handleSendCode}
+              disabled={isLoading}
+            >
+              <Icon name="email" size={20} color={Colors.white} />
+              <Text style={styles.loginText}>
+                {isLoading ? "Sending..." : "Send Code"}
+              </Text>
+            </TouchableOpacity>
+          ) : (
+            <View style={styles.codeButtonsContainer}>
+              <TouchableOpacity
+                style={[styles.loginButton, isLoading && styles.disabledButton]}
+                onPress={handleLoginWithCode}
+                disabled={isLoading}
+              >
+                <Icon name="login" size={20} color={Colors.white} />
+                <Text style={styles.loginText}>
+                  {isLoading ? "Logging in..." : "Login"}
+                </Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={styles.resetButton}
+                onPress={resetForm}
+                disabled={isLoading}
+              >
+                <Text style={styles.resetText}>Reset</Text>
+              </TouchableOpacity>
+            </View>
+          )}
+        </View>
+      </View>
+    );
+  }
+
   return (
-    <TouchableOpacity
-      style={[
-        styles.button,
-        isLoggedIn ? styles.logoutButton : styles.loginButton,
-      ]}
-      onPress={handleLogin}
-      disabled={isLoading}
-    >
-      {isLoading ? (
-        <ActivityIndicator color="white" size="small" />
-      ) : (
-        <>
-          <Text style={styles.buttonText}>
-            {isLoggedIn ? "Logout from Privy" : "Login with MWA + Privy"}
-          </Text>
-          {isLoggedIn && user && (
-            <Text style={styles.userInfo}>User: {user.id || "Unknown"}</Text>
-          )}
-          {!isMWAAvailable() && (
-            <Text style={styles.warningText}>(MWA requires dev build)</Text>
-          )}
-        </>
-      )}
-    </TouchableOpacity>
+    <View style={styles.authenticatedContainer}>
+      <View style={styles.userInfo}>
+        <Icon name="check-circle" size={20} color={Colors.success} />
+        <Text style={styles.userText}>
+          {user?.id?.slice(0, 12) + "..." || "Authenticated"}
+        </Text>
+      </View>
+
+      <TouchableOpacity style={styles.logoutButton} onPress={handleLogout}>
+        <Icon name="logout" size={16} color={Colors.white} />
+        <Text style={styles.logoutText}>Logout</Text>
+      </TouchableOpacity>
+    </View>
   );
 };
 
 const styles = StyleSheet.create({
-  button: {
-    backgroundColor: Colors.primary,
-    paddingVertical: 12,
-    paddingHorizontal: 24,
-    borderRadius: 8,
+  loadingContainer: {
+    padding: 16,
     alignItems: "center",
-    justifyContent: "center",
-    marginVertical: 8,
-    minHeight: 48,
+  },
+  loadingText: {
+    fontSize: 14,
+    color: Colors.lightFont,
+  },
+  loginForm: {
+    padding: 16,
+    gap: 16,
+  },
+  loginTitle: {
+    fontSize: 18,
+    fontWeight: "600",
+    color: Colors.primaryFont,
+    textAlign: "center",
+    marginBottom: 8,
+  },
+  textInput: {
+    backgroundColor: Colors.white,
+    borderWidth: 1,
+    borderColor: Colors.lightBorder,
+    borderRadius: 8,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    fontSize: 14,
+    color: Colors.primaryFont,
+  },
+  buttonContainer: {
+    marginTop: 8,
+  },
+  codeButtonsContainer: {
+    gap: 12,
   },
   loginButton: {
-    backgroundColor: Colors.primary,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: Colors.primaryBg,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    borderRadius: 8,
+    gap: 8,
   },
-  logoutButton: {
-    backgroundColor: "#ff4444",
+  disabledButton: {
+    opacity: 0.6,
   },
-  buttonText: {
-    color: "white",
-    fontSize: 16,
+  loginText: {
+    fontSize: 14,
     fontWeight: "600",
+    color: Colors.white,
+  },
+  resetButton: {
+    alignItems: "center",
+    paddingVertical: 8,
+  },
+  resetText: {
+    fontSize: 14,
+    color: Colors.primaryBg,
+    textDecorationLine: "underline",
+  },
+  authenticatedContainer: {
+    gap: 12,
+    padding: 16,
   },
   userInfo: {
-    color: "white",
-    fontSize: 12,
-    marginTop: 4,
-    opacity: 0.8,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    paddingVertical: 8,
   },
-  warningText: {
-    color: "white",
-    fontSize: 10,
-    marginTop: 2,
-    opacity: 0.7,
-    fontStyle: "italic",
+  userText: {
+    fontSize: 14,
+    fontWeight: "500",
+    color: Colors.primaryFont,
+  },
+  logoutButton: {
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: Colors.danger,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 6,
+    gap: 4,
+    alignSelf: "flex-start",
+  },
+  logoutText: {
+    fontSize: 12,
+    fontWeight: "500",
+    color: Colors.white,
   },
 });
 
